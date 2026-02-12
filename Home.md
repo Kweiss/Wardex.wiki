@@ -137,6 +137,6 @@ console.log(verdict.riskScore);   // { context: 0, transaction: 15, behavioral: 
 
 ## Community
 
-- **GitHub**: [github.com/your-org/wardex](https://github.com/your-org/wardex)
+- **GitHub**: [github.com/kweiss/wardex](https://github.com/kweiss/wardex)
 - **Issues**: Report bugs or request features
 - **License**: MIT
