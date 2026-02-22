@@ -17,10 +17,13 @@ npm install @wardexai/claude-skill
 Then set up the skill directory and hooks:
 
 ```bash
-# Copy the skill definition (SKILL.md, commands, hooks)
-cp -r node_modules/@wardexai/claude-skill/.claude/skills/wardex .claude/skills/
+# Copy the skill files
+mkdir -p .claude/skills/wardex
+cp node_modules/@wardexai/claude-skill/SKILL.md .claude/skills/wardex/
+cp -r node_modules/@wardexai/claude-skill/commands .claude/skills/wardex/
 
 # Copy the hook configuration
+mkdir -p .claude/hooks
 cp node_modules/@wardexai/claude-skill/hooks/pre-transaction.json .claude/hooks/
 ```
 
@@ -219,7 +222,9 @@ claude mcp add wardex npx @wardexai/mcp-server
 
 # Install the skill for automatic interception
 npm install @wardexai/claude-skill
-cp -r node_modules/@wardexai/claude-skill/.claude/skills/wardex .claude/skills/
+mkdir -p .claude/skills/wardex
+cp node_modules/@wardexai/claude-skill/SKILL.md .claude/skills/wardex/
+cp -r node_modules/@wardexai/claude-skill/commands .claude/skills/wardex/
 ```
 
 With both installed, every wallet tool call is automatically screened by the hook, and Claude can also call Wardex tools directly for pre-screening addresses or filtering output.
@@ -232,7 +237,7 @@ The hook script reads the same environment variables as the MCP server:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `WARDEX_MODE` | `adaptive` | Security mode: `guardian`, `copilot`, or `adaptive` |
+| `WARDEX_MODE` | `guardian` | Security mode: `guardian`, `copilot`, or `adaptive` |
 | `WARDEX_SIGNER_SOCKET` | `/tmp/wardex-signer.sock` | Unix socket path for the isolated signer process |
 
 The hook has a 15-second timeout. If evaluation takes longer than 15 seconds, Claude Code skips the hook and lets the tool call proceed.

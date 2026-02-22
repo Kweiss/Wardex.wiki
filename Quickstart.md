@@ -30,7 +30,7 @@ import { createWardex, defaultPolicy } from '@wardexai/core';
 // Start with the default policy — it covers the 7 most common attack vectors
 const wardex = createWardex({
   policy: defaultPolicy(),
-  signer: { type: 'isolated-process', endpoint: '/tmp/wardex.sock' },
+  signer: { type: 'isolated-process', endpoint: '/tmp/wardex-signer.sock' },
   mode: 'adaptive', // security scales with value at risk
 });
 ```

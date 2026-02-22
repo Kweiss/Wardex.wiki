@@ -94,7 +94,7 @@ In addition to the audit log, Wardex fires real-time callbacks:
 ```typescript
 const wardex = createWardex({
   policy,
-  signer: { type: 'isolated-process', endpoint: '/tmp/wardex.sock' },
+  signer: { type: 'isolated-process', endpoint: '/tmp/wardex-signer.sock' },
   mode: 'adaptive',
 
   onBlock: (event) => {

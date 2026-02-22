@@ -19,8 +19,15 @@ import {
   decryptPrivateKey,
   generateApprovalToken,
   verifyApprovalToken,
+  verifyAndConsumeApprovalToken,
+  generateConnectionAuthProof,
+  verifyConnectionAuthProof,
+  computeSerializedTransactionHash,
   // Session keys (ERC-7715)
   SessionManager,
+  // Session defaults
+  PRODUCTION_DEFAULTS,
+  createSessionWithDefaults,
   // Delegation framework
   DelegationManager,
   // Enforcer mapping utilities
@@ -64,6 +71,9 @@ new SignerServer(config: SignerServerConfig)
 | `config.keyFilePath` | `string` | Yes | Path to the AES-256-GCM encrypted key file. |
 | `config.keyPassword` | `string` | Yes | Password for key decryption (should come from an environment variable). |
 | `config.sharedSecret` | `string` | Yes | Shared HMAC secret between the SDK and signer for approval token verification. |
+| `config.requireClientAuth` | `boolean` | No | Require challenge-response auth for every socket connection. Default: `true`. |
+| `config.maxConnections` | `number` | No | Max simultaneous client connections. Default: `100`. |
+| `config.connectionRateLimitPerSecond` | `number` | No | Max new connections per second. Default: `200`. |
 | `config.signFn` | `(data: string, privateKey: string) => Promise<string>` | Yes | Pluggable signing function for different key types. |
 | `config.getAddressFn` | `(privateKey: string) => string` | Yes | Function that derives the public address from a private key. |
 
@@ -130,6 +140,7 @@ new SignerClient(config: SignerClientConfig)
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `config.socketPath` | `string` | Yes | Unix socket path to connect to. |
+| `config.sharedSecret` | `string` | No | Shared secret for connection challenge-response auth. Required if the server has `requireClientAuth` enabled (default). |
 | `config.timeout` | `number` | No | Request timeout in milliseconds. Default: `10000`. |
 
 ### Methods
@@ -384,6 +395,203 @@ if (!isValid) {
 - Token must be exactly 80 hex characters.
 - Timestamp embedded in the token must be within 5 minutes of the current time.
 - HMAC comparison uses `crypto.timingSafeEqual` to prevent timing attacks.
+
+---
+
+## verifyAndConsumeApprovalToken
+
+Verifies and consumes an approval token for one-time use. Prevents replay attacks by tracking used tokens within their validity window (5 minutes).
+
+### Import
+
+```typescript
+import { verifyAndConsumeApprovalToken } from '@wardexai/signer';
+```
+
+### Usage
+
+```typescript
+const usedTokens = new Map<string, number>();
+
+const isValid = verifyAndConsumeApprovalToken(
+  token,
+  '0xabc123...', // transaction hash
+  'shared-secret',
+  usedTokens
+);
+
+// Second attempt with same token returns false (replay prevention)
+const isReplay = verifyAndConsumeApprovalToken(
+  token,
+  '0xabc123...',
+  'shared-secret',
+  usedTokens
+); // false
+```
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `token` | `string` | Yes | The approval token to verify (80 hex characters). |
+| `transactionHash` | `string` | Yes | The hash of the transaction to verify against. |
+| `sharedSecret` | `string` | Yes | Shared secret between the Wardex SDK and the signer process. |
+| `usedTokens` | `Map<string, number>` | Yes | Replay cache mapping consumed tokens to their timestamps. Expired entries are automatically pruned. |
+| `nowMs` | `number` | No | Current time in milliseconds. Defaults to `Date.now()`. |
+
+### Return Type
+
+`boolean` -- `true` if the token is valid, not expired, and not previously consumed.
+
+---
+
+## generateConnectionAuthProof
+
+Creates a connection-authentication proof for the signer IPC handshake. The proof is `HMAC(sharedSecret, "wardex-ipc-auth-v1:" + nonce)`, binding the client to possession of the shared secret.
+
+### Import
+
+```typescript
+import { generateConnectionAuthProof } from '@wardexai/signer';
+```
+
+### Usage
+
+```typescript
+const proof = generateConnectionAuthProof(nonce, sharedSecret);
+// Send proof to signer server to complete the auth handshake
+```
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `nonce` | `string` | Yes | Random nonce received from the signer server's auth challenge. |
+| `sharedSecret` | `string` | Yes | Shared secret between the client and signer. |
+
+### Return Type
+
+`string` -- 64-character hex HMAC digest.
+
+---
+
+## verifyConnectionAuthProof
+
+Verifies a connection-authentication proof using timing-safe comparison. Used internally by `SignerServer` to authenticate connecting clients.
+
+### Import
+
+```typescript
+import { verifyConnectionAuthProof } from '@wardexai/signer';
+```
+
+### Usage
+
+```typescript
+const isValid = verifyConnectionAuthProof(nonce, sharedSecret, clientProof);
+```
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `nonce` | `string` | Yes | The nonce that was sent in the auth challenge. |
+| `sharedSecret` | `string` | Yes | Shared secret between the client and signer. |
+| `proof` | `string` | Yes | The HMAC proof from the client (64 hex characters). |
+
+### Return Type
+
+`boolean` -- `true` if the proof is valid.
+
+---
+
+## computeSerializedTransactionHash
+
+Computes the canonical Ethereum transaction hash (keccak256) from a serialized transaction. Used by `SignerServer` to verify that the claimed transaction hash matches the actual serialized payload, preventing hash substitution attacks.
+
+### Import
+
+```typescript
+import { computeSerializedTransactionHash } from '@wardexai/signer';
+```
+
+### Usage
+
+```typescript
+const hash = computeSerializedTransactionHash('0xf86c...');
+if (hash && hash.toLowerCase() === claimedHash.toLowerCase()) {
+  // Hash matches the payload
+}
+```
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `serializedTx` | `string` | Yes | Hex-encoded serialized transaction (must start with `0x`). |
+
+### Return Type
+
+`string | null` -- The keccak256 hash of the transaction, or `null` if the input is not valid hex.
+
+---
+
+## PRODUCTION_DEFAULTS
+
+Conservative production defaults for session key boundaries. Use as a starting point and loosen explicitly as needed.
+
+### Import
+
+```typescript
+import { PRODUCTION_DEFAULTS } from '@wardexai/signer';
+```
+
+### Values
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `durationSeconds` | `3600` | 1-hour session duration limits blast radius of compromised keys. |
+| `maxValuePerTx` | `'100000000000000000'` | 0.1 ETH per-tx cap prevents large single losses. |
+| `maxDailyVolume` | `'1000000000000000000'` | 1 ETH daily cap bounds total exposure. |
+| `allowedContracts` | `[]` | Empty — forces operator to explicitly define scope. |
+| `forbidInfiniteApprovals` | `true` | Infinite approvals forbidden by default. |
+
+---
+
+## createSessionWithDefaults
+
+Creates a session config by merging user overrides onto `PRODUCTION_DEFAULTS`. Requires `allowedContracts` to be a non-empty array — sessions without an explicit contract allowlist are rejected.
+
+### Import
+
+```typescript
+import { createSessionWithDefaults } from '@wardexai/signer';
+```
+
+### Usage
+
+```typescript
+const config = createSessionWithDefaults({
+  allowedContracts: ['0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45'],
+  maxValuePerTx: '500000000000000000', // Override to 0.5 ETH
+});
+// config.durationSeconds === 3600 (from PRODUCTION_DEFAULTS)
+// config.forbidInfiniteApprovals === true (from PRODUCTION_DEFAULTS)
+```
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `overrides` | `Partial<SessionKeyConfig> & { allowedContracts: string[] }` | Yes | Session config overrides. Must include a non-empty `allowedContracts`. |
+
+### Return Type
+
+`SessionKeyConfig` -- A complete config ready to pass to `SessionManager.createSession()`.
+
+### Errors
+
+Throws `Error` if `allowedContracts` is missing or empty.
 
 ---
 

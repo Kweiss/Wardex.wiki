@@ -13,7 +13,7 @@ import { createWardex, defaultPolicy } from '@wardexai/core';
 
 const wardex = createWardex({
   policy: defaultPolicy(),
-  signer: { type: 'isolated-process', endpoint: '/tmp/wardex.sock' },
+  signer: { type: 'isolated-process', endpoint: '/tmp/wardex-signer.sock' },
   mode: 'adaptive',
   intelligence: {          // optional: on-chain analysis
     rpcUrl: 'https://mainnet.infura.io/v3/...',
@@ -163,7 +163,7 @@ Even if an attacker fully compromises the agent process, they cannot:
 
 Unique to Wardex: the `contextAnalyzer` examines *why* a transaction was requested, not just *what* it does.
 
-### Detection Patterns (10+)
+### Detection Patterns (10)
 
 | Pattern | Example | Score Impact |
 |---|---|---|

@@ -200,13 +200,19 @@ All verification checks PASSED
 | `setSpendingLimit(token, maxPerTx, maxPerDay)` | Account only | Set per-token spending limits |
 | `checkSpendingLimit(account, token, amount)` | View | Check if amount is within limits |
 
+### Configuration
+
+| Function | Access | Description |
+|---|---|---|
+| `setEvaluator(newEvaluator)` | Account only | Update the evaluator address |
+| `setEntryPoint(entryPoint)` | Account only | Set the trusted ERC-4337 EntryPoint address |
+
 ### Emergency Controls
 
 | Function | Access | Description |
 |---|---|---|
 | `freeze()` | Account only | Freeze the account -- blocks ALL transactions |
 | `unfreeze()` | Account only | Resume normal operation |
-| `setEvaluator(newEvaluator)` | Account only | Update the evaluator address |
 
 ### View Functions
 
@@ -222,6 +228,7 @@ All verification checks PASSED
 |---|---|
 | `EvaluatorUpdated(account, evaluator)` | Evaluator is set or updated |
 | `SpendingLimitSet(account, token, maxPerTx, maxPerDay)` | Spending limits are configured |
+| `EntryPointUpdated(account, entryPoint)` | EntryPoint address is updated |
 | `AccountFrozen(account)` | Account is frozen |
 | `AccountUnfrozen(account)` | Account is unfrozen |
 | `TransactionApproved(account, userOpHash)` | UserOp passes validation |

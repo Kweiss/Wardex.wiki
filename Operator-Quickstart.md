@@ -22,7 +22,7 @@ import { createWardex, defaultPolicy } from '@wardexai/core';
 
 const wardex = createWardex({
   policy: defaultPolicy(),
-  signer: { type: 'isolated-process', endpoint: '/tmp/agent-signer.sock' },
+  signer: { type: 'isolated-process', endpoint: '/tmp/wardex-signer.sock' },
   mode: 'adaptive',
 });
 ```
@@ -67,7 +67,7 @@ const verdict = await wardex.evaluateWithContext(transaction, {
 });
 ```
 
-Wardex detects 10+ injection patterns including "ignore previous instructions", base64 encoded commands, role overrides, and cross-MCP manipulation.
+Wardex detects 10 injection patterns including "ignore previous instructions", base64 encoded commands, role overrides, and cross-MCP manipulation.
 
 ## 4. Filter Agent Output
 
@@ -85,18 +85,18 @@ Wrap your existing ethers.js or viem provider — zero code changes required:
 
 ### ethers.js v6
 ```typescript
-import { wrapEthersProvider } from '@wardexai/core/providers/ethers';
+import { wrapEthersSigner } from '@wardexai/core';
 
-const protectedProvider = wrapEthersProvider(existingProvider, wardex);
-// Use protectedProvider exactly like your original provider
+const protectedSigner = wrapEthersSigner(existingSigner, wardex);
+// Use protectedSigner exactly like your original signer
 // All sendTransaction calls are automatically evaluated
 ```
 
 ### viem
 ```typescript
-import { wrapViemClient } from '@wardexai/core/providers/viem';
+import { wrapViemWalletClient } from '@wardexai/core';
 
-const protectedClient = wrapViemClient(existingClient, wardex);
+const protectedClient = wrapViemWalletClient(existingClient, wardex);
 // Use protectedClient exactly like your original client
 ```
 

@@ -22,6 +22,8 @@ import {
   WardexBlockedError,
   compose,
   createMiddlewareContext,
+  isValidEthereumAddress,
+  validateTransactionRequest,
   // Middleware factories (for custom pipeline construction)
   createContextAnalyzer,
   transactionDecoder,
@@ -122,7 +124,7 @@ const wardex = createWardex({
 });
 ```
 
-Type: [`IntelligenceConfig`](API:-Types#intelligenceconfig) (optional) -- Threat intelligence sources for on-chain address and contract analysis.
+Type: [`IntelligenceConfig`](API:-Types#intelligenceconfig) (optional) -- Threat intelligence sources for on-chain address and contract analysis. Supports `requestTimeoutMs` (default: 5000ms) for RPC/API call timeouts.
 
 #### config.agentIdentity
 
@@ -138,6 +140,39 @@ const wardex = createWardex({
 ```
 
 Type: [`AgentIdentityConfig`](API:-Types#agentidentityconfig) (optional) -- ERC-8004 agent identity for on-chain trust signals.
+
+#### config.operatorSecret
+
+```typescript
+const wardex = createWardex({
+  operatorSecret: process.env.WARDEX_OPERATOR_SECRET,
+  // ...
+});
+```
+
+Type: `string` (optional) -- Secret required for privileged operations (`updatePolicy()` and `unfreeze()`). When set, these methods require the caller to pass a matching secret. Prevents unauthorized policy neutralization and unfreeze attacks.
+
+#### config.evaluationRateLimitPerSecond
+
+```typescript
+const wardex = createWardex({
+  evaluationRateLimitPerSecond: 50,
+  // ...
+});
+```
+
+Type: `number` (optional, default: `100`) -- Maximum number of `evaluate()` calls allowed per second. Exceeding this returns a `block` verdict with `RATE_LIMIT_EXCEEDED`.
+
+#### config.unfreezeCooldownSeconds
+
+```typescript
+const wardex = createWardex({
+  unfreezeCooldownSeconds: 1800, // 30 minutes
+  // ...
+});
+```
+
+Type: `number` (optional, default: `900`) -- Cooldown period in seconds after an auto-freeze before `unfreeze()` is allowed. Prevents an attacker from immediately unfreezing after triggering a freeze.
 
 #### config.onBlock
 
@@ -225,7 +260,7 @@ import { createShield, defaultPolicy } from '@wardexai/core';
 
 const shield = createShield({
   policy: defaultPolicy(),
-  signer: { type: 'isolated-process', endpoint: 'unix:///tmp/signer.sock' },
+  signer: { type: 'isolated-process', endpoint: '/tmp/wardex-signer.sock' },
   mode: 'adaptive',
 });
 ```
@@ -506,52 +541,77 @@ shield.freeze('Operator detected suspicious activity');
 
 ### unfreeze
 
-Resumes normal operation after an emergency freeze.
+Resumes normal operation after an emergency freeze. Requires operator authentication if `operatorSecret` was set in `WardexConfig`. After an auto-freeze, a cooldown period (default 900 seconds) must elapse before unfreezing is allowed.
 
 ```typescript
-unfreeze(): void
+unfreeze(operatorSecret?: string): void
 ```
 
 #### Usage
 
 ```typescript
+// Without operator secret
 shield.unfreeze();
+
+// With operator secret (required if WardexConfig.operatorSecret is set)
+shield.unfreeze('my-operator-secret');
 console.log('System resumed:', shield.isFrozen()); // false
-```
-
----
-
-### updatePolicy
-
-Updates the security policy at runtime. Performs a deep merge of the provided overrides with the current policy (allowlists and denylists are appended, other fields are replaced).
-
-```typescript
-updatePolicy(policy: Partial<SecurityPolicy>): void
-```
-
-#### Usage
-
-```typescript
-shield.updatePolicy({
-  allowlists: {
-    addresses: ['0xNewTrustedAddress'],
-    contracts: [],
-    protocols: [],
-  },
-  limits: {
-    maxTransactionValueWei: '5000000000000000000', // 5 ETH
-    maxDailyVolumeWei: '25000000000000000000', // 25 ETH
-    maxApprovalAmountWei: '1000000000000000000000',
-    maxGasPriceGwei: 200,
-  },
-});
 ```
 
 #### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `policy` | `Partial<SecurityPolicy>` | Yes | Partial policy overrides to merge. |
+| `operatorSecret` | `string` | Conditional | Required if `WardexConfig.operatorSecret` is configured. Prevents unauthorized unfreeze. |
+
+#### Errors
+
+- Throws `Error` if `operatorSecret` is configured but the provided secret doesn't match.
+- Throws `Error` if an auto-freeze cooldown is still active.
+
+---
+
+### updatePolicy
+
+Updates the security policy at runtime. Performs a deep merge of the provided overrides with the current policy (allowlists and denylists are appended, other fields are replaced). Requires operator authentication if `operatorSecret` was set in `WardexConfig`.
+
+```typescript
+updatePolicy(overrides: Partial<SecurityPolicy>, operatorSecret?: string): void
+```
+
+#### Usage
+
+```typescript
+// Without operator secret
+shield.updatePolicy({
+  allowlists: {
+    addresses: ['0xNewTrustedAddress'],
+    contracts: [],
+    protocols: [],
+  },
+});
+
+// With operator secret (required if WardexConfig.operatorSecret is set)
+shield.updatePolicy({
+  limits: {
+    maxTransactionValueWei: '5000000000000000000', // 5 ETH
+    maxDailyVolumeWei: '25000000000000000000', // 25 ETH
+    maxApprovalAmountWei: '1000000000000000000000',
+    maxGasPriceGwei: 200,
+  },
+}, 'my-operator-secret');
+```
+
+#### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `overrides` | `Partial<SecurityPolicy>` | Yes | Partial policy overrides to merge. |
+| `operatorSecret` | `string` | Conditional | Required if `WardexConfig.operatorSecret` is configured. Prevents unauthorized policy changes. |
+
+#### Errors
+
+- Throws `Error` if `operatorSecret` is configured but the provided secret doesn't match.
 
 ---
 
@@ -708,7 +768,7 @@ const signer = await provider.getSigner();
 
 const wardex = createWardex({
   policy: defaultPolicy(),
-  signer: { type: 'isolated-process', endpoint: 'unix:///tmp/signer.sock' },
+  signer: { type: 'isolated-process', endpoint: '/tmp/wardex-signer.sock' },
   mode: 'adaptive',
 });
 
@@ -775,7 +835,7 @@ const client = createWalletClient({
 
 const wardex = createWardex({
   policy: defaultPolicy(),
-  signer: { type: 'isolated-process', endpoint: 'unix:///tmp/signer.sock' },
+  signer: { type: 'isolated-process', endpoint: '/tmp/wardex-signer.sock' },
   mode: 'adaptive',
 });
 
